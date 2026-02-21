@@ -1,0 +1,23 @@
+# Netflix Clone – System Crontab
+# Install with: sudo crontab -u root /etc/cron.d/netflix-clone
+# Or add to /etc/cron.d/netflix-clone
+
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+MAILTO=""
+
+# ── Daily Backup at 10:00 PM (22:00) every day ─────────────────────────────
+# Format: minute  hour  day  month  weekday  user  command
+0 22 * * * root /opt/netflix-clone/devops/cronjobs/backup.sh >> /var/log/netflix-backup.log 2>&1
+
+# ── Weekly full K8s cluster state export (Sunday 11:00 PM) ─────────────────
+0 23 * * 0 root /opt/netflix-clone/devops/cronjobs/k8s-export.sh >> /var/log/netflix-backup.log 2>&1
+
+# ── Health check every 5 minutes ────────────────────────────────────────────
+*/5 * * * * root /opt/netflix-clone/devops/cronjobs/healthcheck.sh >> /var/log/netflix-health.log 2>&1
+
+# ── Docker image cleanup (keep disk clean) – every Sunday 1:00 AM ──────────
+0 1 * * 0 root docker image prune -af --filter "until=168h" >> /var/log/docker-cleanup.log 2>&1
+
+# ── Certificate renewal check (if using Let's Encrypt) – daily 3:30 AM ─────
+30 3 * * * root certbot renew --quiet >> /var/log/certbot.log 2>&1

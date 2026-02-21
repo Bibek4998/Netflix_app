@@ -1,0 +1,91 @@
+version: "3.9"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Netflix Clone – Docker Compose
+# Includes: App (Nginx), Nginx-Exporter, Prometheus, Grafana
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── Application ────────────────────────────────────────────────────────────
+  netflix-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        TMDB_V3_API_KEY: ${TMDB_V3_API_KEY}
+    image: ${DOCKER_USERNAME:-youruser}/netflix-clone:${IMAGE_TAG:-latest}
+    container_name: netflix-app
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - netflix-net
+    labels:
+      - "com.project=netflix-clone"
+      - "com.environment=${APP_ENV:-production}"
+
+  # ── Nginx Prometheus Exporter ───────────────────────────────────────────────
+  nginx-exporter:
+    image: nginx/nginx-prometheus-exporter:1.1.0
+    container_name: nginx-exporter
+    restart: unless-stopped
+    command:
+      - "-nginx.scrape-uri=http://netflix-app/nginx_status"
+    ports:
+      - "9113:9113"
+    depends_on:
+      netflix-app:
+        condition: service_healthy
+    networks:
+      - netflix-net
+
+  # ── Prometheus ─────────────────────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.50.0
+    container_name: prometheus
+    restart: unless-stopped
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=15d"
+    ports:
+      - "9090:9090"
+    networks:
+      - netflix-net
+
+  # ── Grafana ────────────────────────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:10.2.0
+    container_name: grafana
+    restart: unless-stopped
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - netflix-net
+
+networks:
+  netflix-net:
+    driver: bridge
+
+volumes:
+  prometheus-data:
+  grafana-data:
